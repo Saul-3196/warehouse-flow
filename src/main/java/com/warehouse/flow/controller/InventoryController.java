@@ -2,10 +2,13 @@ package com.warehouse.flow.controller;
 
 import com.warehouse.flow.dto.InventoryItemRequest;
 import com.warehouse.flow.dto.InventoryItemResponse;
+import com.warehouse.flow.dto.StockMovementRequest;
+import com.warehouse.flow.dto.StockMovementResponse;
 import com.warehouse.flow.model.enums.ItemCategory;
 import com.warehouse.flow.model.enums.ItemSubcategory;
 import com.warehouse.flow.service.InventoryService;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,52 +18,66 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/inventory")
+@RequiredArgsConstructor
 public class InventoryController {
 
-    private final InventoryService service;
+    private final InventoryService inventoryService;
 
-    public InventoryController(InventoryService service) {
-        this.service = service;
-    }
-
-    @PostMapping
-    public ResponseEntity<InventoryItemResponse> createItem(@Valid @RequestBody InventoryItemRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.createItem(request));
-    }
-
-    // Búsqueda por texto (ej: GET /api/v1/inventory/search?query=mix cola)
-    @GetMapping("/search")
-    public ResponseEntity<List<InventoryItemResponse>> searchItems(@RequestParam String query) {
-        return ResponseEntity.ok(service.searchItems(query));
-    }
-
-    // Navegación por familia (ej: GET /api/v1/inventory/family/MIX o /family/BOXES)
-    @GetMapping("/family/{subcategory}")
-    public ResponseEntity<List<InventoryItemResponse>> getItemsBySubcategory(
-            @PathVariable ItemSubcategory subcategory) {
-        return ResponseEntity.ok(service.getItemsBySubcategory(subcategory));
-    }
-
-    // Navegación por categoría macro (ej: GET /api/v1/inventory?category=FINISHED_GOOD)
     @GetMapping
-    public ResponseEntity<List<InventoryItemResponse>> getAllItems(
-            @RequestParam(required = false) ItemCategory category) {
-        if (category != null) {
-            return ResponseEntity.ok(service.getItemsByCategory(category));
-        }
-        return ResponseEntity.ok(service.getAllItems());
+    public ResponseEntity<List<InventoryItemResponse>> getAllItems() {
+        return ResponseEntity.ok(inventoryService.getAllItems());
     }
 
     @GetMapping("/{sku}")
     public ResponseEntity<InventoryItemResponse> getItemBySku(@PathVariable String sku) {
-        return ResponseEntity.ok(service.getItemBySku(sku));
+        return ResponseEntity.ok(inventoryService.getItemBySku(sku));
     }
 
-    // Ajuste directo de stock (ej: PATCH /api/v1/inventory/MIX-CHERRY-01/stock?quantity=150.000)
+    @GetMapping("/search")
+    public ResponseEntity<List<InventoryItemResponse>> searchItems(@RequestParam(required = false) String query) {
+        return ResponseEntity.ok(inventoryService.searchItems(query));
+    }
+
+    @GetMapping("/category/{category}")
+    public ResponseEntity<List<InventoryItemResponse>> getItemsByCategory(@PathVariable ItemCategory category) {
+        return ResponseEntity.ok(inventoryService.getItemsByCategory(category));
+    }
+
+    @GetMapping("/family/{subcategory}")
+    public ResponseEntity<List<InventoryItemResponse>> getItemsBySubcategory(@PathVariable ItemSubcategory subcategory) {
+        return ResponseEntity.ok(inventoryService.getItemsBySubcategory(subcategory));
+    }
+
+    @PostMapping
+    public ResponseEntity<InventoryItemResponse> createItem(@Valid @RequestBody InventoryItemRequest request) {
+        InventoryItemResponse created = inventoryService.createItem(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
     @PatchMapping("/{sku}/stock")
     public ResponseEntity<InventoryItemResponse> updateStock(
             @PathVariable String sku,
             @RequestParam BigDecimal quantity) {
-        return ResponseEntity.ok(service.updateStock(sku, quantity));
+        return ResponseEntity.ok(inventoryService.updateStock(sku, quantity));
+    }
+
+    // --- ENDPOINTS DE TRAZABILIDAD / MOVIMIENTOS ---
+
+    @PostMapping("/{sku}/movements")
+    public ResponseEntity<StockMovementResponse> registerMovement(
+            @PathVariable String sku,
+            @Valid @RequestBody StockMovementRequest request) {
+        StockMovementResponse movement = inventoryService.registerMovement(sku, request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(movement);
+    }
+
+    @GetMapping("/{sku}/movements")
+    public ResponseEntity<List<StockMovementResponse>> getMovementsBySku(@PathVariable String sku) {
+        return ResponseEntity.ok(inventoryService.getMovementsBySku(sku));
+    }
+
+    @GetMapping("/movements/recent")
+    public ResponseEntity<List<StockMovementResponse>> getRecentMovements() {
+        return ResponseEntity.ok(inventoryService.getRecentMovements());
     }
 }
