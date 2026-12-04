@@ -9,6 +9,8 @@ import java.util.List;
 @Repository
 public interface StockMovementRepository extends JpaRepository<StockMovement, Long> {
 
+    List<StockMovement> findByItemIdOrderByCreatedAtDesc(Long itemId);
+
     List<StockMovement> findByItemSkuOrderByCreatedAtDesc(String sku);
 
     List<StockMovement> findTop50ByOrderByCreatedAtDesc();

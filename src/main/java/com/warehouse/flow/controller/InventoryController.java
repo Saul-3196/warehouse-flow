@@ -28,9 +28,14 @@ public class InventoryController {
         return ResponseEntity.ok(inventoryService.getAllItems());
     }
 
-    @GetMapping("/{sku}")
-    public ResponseEntity<InventoryItemResponse> getItemBySku(@PathVariable String sku) {
-        return ResponseEntity.ok(inventoryService.getItemBySku(sku));
+    @GetMapping("/{id}")
+    public ResponseEntity<InventoryItemResponse> getItemById(@PathVariable Long id) {
+        return ResponseEntity.ok(inventoryService.getItemById(id));
+    }
+
+    @GetMapping("/sku/{sku}")
+    public ResponseEntity<List<InventoryItemResponse>> getItemsBySku(@PathVariable String sku) {
+        return ResponseEntity.ok(inventoryService.getItemsBySku(sku));
     }
 
     @GetMapping("/search")
@@ -54,24 +59,27 @@ public class InventoryController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
-    @PatchMapping("/{sku}/stock")
+    @PatchMapping("/{id}/stock")
     public ResponseEntity<InventoryItemResponse> updateStock(
-            @PathVariable String sku,
+            @PathVariable Long id,
             @RequestParam BigDecimal quantity) {
-        return ResponseEntity.ok(inventoryService.updateStock(sku, quantity));
+        return ResponseEntity.ok(inventoryService.updateStock(id, quantity));
     }
 
-    // --- ENDPOINTS DE TRAZABILIDAD / MOVIMIENTOS ---
-
-    @PostMapping("/{sku}/movements")
+    @PostMapping("/{id}/movements")
     public ResponseEntity<StockMovementResponse> registerMovement(
-            @PathVariable String sku,
+            @PathVariable Long id,
             @Valid @RequestBody StockMovementRequest request) {
-        StockMovementResponse movement = inventoryService.registerMovement(sku, request);
+        StockMovementResponse movement = inventoryService.registerMovement(id, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(movement);
     }
 
-    @GetMapping("/{sku}/movements")
+    @GetMapping("/{id}/movements")
+    public ResponseEntity<List<StockMovementResponse>> getMovementsByItemId(@PathVariable Long id) {
+        return ResponseEntity.ok(inventoryService.getMovementsByItemId(id));
+    }
+
+    @GetMapping("/sku/{sku}/movements")
     public ResponseEntity<List<StockMovementResponse>> getMovementsBySku(@PathVariable String sku) {
         return ResponseEntity.ok(inventoryService.getMovementsBySku(sku));
     }

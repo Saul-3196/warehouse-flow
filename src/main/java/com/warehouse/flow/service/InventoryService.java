@@ -29,16 +29,23 @@ public class InventoryService {
 
     @Transactional(readOnly = true)
     public List<InventoryItemResponse> getAllItems() {
-        return repository.findAll().stream()
+        return repository.findAllOrderedByFefo().stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
-    public InventoryItemResponse getItemBySku(String sku) {
-        InventoryItem item = repository.findBySku(sku.toUpperCase().trim())
-                .orElseThrow(() -> new IllegalArgumentException("No se encontró la referencia: " + sku));
+    public InventoryItemResponse getItemById(Long id) {
+        InventoryItem item = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("No se encontró la línea de inventario con ID: " + id));
         return mapToResponse(item);
+    }
+
+    @Transactional(readOnly = true)
+    public List<InventoryItemResponse> getItemsBySku(String sku) {
+        return repository.findBySkuOrderByExpirationDateAscBatchNumberAsc(sku.toUpperCase().trim()).stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -46,22 +53,21 @@ public class InventoryService {
         if (query == null || query.trim().isEmpty()) {
             return getAllItems();
         }
-        String cleanQuery = query.trim();
-        return repository.findByNameContainingIgnoreCaseOrSkuContainingIgnoreCase(cleanQuery, cleanQuery).stream()
+        return repository.searchOrderedByFefo(query.trim()).stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<InventoryItemResponse> getItemsByCategory(ItemCategory category) {
-        return repository.findByCategory(category).stream()
+        return repository.findByCategoryOrderByExpirationDateAscBatchNumberAsc(category).stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<InventoryItemResponse> getItemsBySubcategory(ItemSubcategory subcategory) {
-        return repository.findBySubcategory(subcategory).stream()
+        return repository.findBySubcategoryOrderByExpirationDateAscBatchNumberAsc(subcategory).stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
@@ -69,9 +75,18 @@ public class InventoryService {
     @Transactional
     public InventoryItemResponse createItem(InventoryItemRequest request) {
         String normalizedSku = request.getSku().toUpperCase().trim();
+        String normalizedBatch = request.getBatchNumber() != null && !request.getBatchNumber().isBlank()
+                ? request.getBatchNumber().toUpperCase().trim()
+                : "SIN-LOTE";
+        String normalizedLocation = request.getLocation() != null && !request.getLocation().isBlank()
+                ? request.getLocation().toUpperCase().trim()
+                : "SIN-UBICAR";
 
-        if (repository.existsBySku(normalizedSku)) {
-            throw new IllegalArgumentException("Ya existe un artículo con la referencia: " + normalizedSku);
+        if (repository.existsBySkuAndBatchNumberAndLocation(normalizedSku, normalizedBatch, normalizedLocation)) {
+            throw new IllegalArgumentException(
+                    String.format("Ya existe el artículo %s con lote %s en la ubicación %s. Registra una entrada sobre esa línea.",
+                            normalizedSku, normalizedBatch, normalizedLocation)
+            );
         }
 
         StockStatus initialStatus = request.getQuantity().compareTo(BigDecimal.ZERO) > 0
@@ -85,15 +100,14 @@ public class InventoryService {
                 .subcategory(request.getSubcategory())
                 .quantity(request.getQuantity())
                 .unitOfMeasure(request.getUnitOfMeasure())
-                .batchNumber(request.getBatchNumber() != null ? request.getBatchNumber().trim() : null)
+                .batchNumber(normalizedBatch)
                 .expirationDate(request.getExpirationDate())
-                .location(request.getLocation() != null ? request.getLocation().toUpperCase().trim() : "SIN-UBICAR")
+                .location(normalizedLocation)
                 .status(initialStatus)
                 .build();
 
         InventoryItem saved = repository.save(item);
 
-        // Si nace con stock inicial mayor que 0, dejamos rastro de entrada inicial en el Kardex
         if (saved.getQuantity().compareTo(BigDecimal.ZERO) > 0) {
             StockMovement initialMovement = StockMovement.builder()
                     .item(saved)
@@ -101,7 +115,7 @@ public class InventoryService {
                     .quantity(saved.getQuantity())
                     .previousStock(BigDecimal.ZERO)
                     .newStock(saved.getQuantity())
-                    .reason("Alta inicial de inventario")
+                    .reason("Alta inicial de palet/lote " + normalizedBatch)
                     .build();
             movementRepository.save(initialMovement);
         }
@@ -110,13 +124,13 @@ public class InventoryService {
     }
 
     @Transactional
-    public InventoryItemResponse updateStock(String sku, BigDecimal newQuantity) {
+    public InventoryItemResponse updateStock(Long id, BigDecimal newQuantity) {
         if (newQuantity.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("El stock no puede ser negativo");
         }
 
-        InventoryItem item = repository.findBySku(sku.toUpperCase().trim())
-                .orElseThrow(() -> new IllegalArgumentException("No se encontró la referencia: " + sku));
+        InventoryItem item = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("No se encontró la línea de inventario con ID: " + id));
 
         BigDecimal previousStock = item.getQuantity();
         item.setQuantity(newQuantity);
@@ -124,7 +138,6 @@ public class InventoryService {
 
         InventoryItem updated = repository.save(item);
 
-        // Registramos el ajuste directo en el historial
         StockMovement movement = StockMovement.builder()
                 .item(updated)
                 .type(MovementType.ADJUSTMENT)
@@ -139,9 +152,9 @@ public class InventoryService {
     }
 
     @Transactional
-    public StockMovementResponse registerMovement(String sku, StockMovementRequest request) {
-        InventoryItem item = repository.findBySku(sku.toUpperCase().trim())
-                .orElseThrow(() -> new IllegalArgumentException("No se encontró la referencia: " + sku));
+    public StockMovementResponse registerMovement(Long itemId, StockMovementRequest request) {
+        InventoryItem item = repository.findById(itemId)
+                .orElseThrow(() -> new IllegalArgumentException("No se encontró la línea de inventario con ID: " + itemId));
 
         BigDecimal previousStock = item.getQuantity();
         BigDecimal movementQty = request.getQuantity();
@@ -152,13 +165,13 @@ public class InventoryService {
             case OUTBOUND, WASTE -> {
                 if (previousStock.compareTo(movementQty) < 0) {
                     throw new IllegalArgumentException(
-                            String.format("Stock insuficiente para %s. Disponible: %s %s, solicitado: %s",
-                                    item.getSku(), previousStock, item.getUnitOfMeasure(), movementQty)
+                            String.format("Stock insuficiente en lote %s (%s). Disponible: %s %s, solicitado: %s",
+                                    item.getBatchNumber(), item.getSku(), previousStock, item.getUnitOfMeasure(), movementQty)
                     );
                 }
                 newStock = previousStock.subtract(movementQty);
             }
-            case ADJUSTMENT -> newStock = movementQty; // En regularización, quantity fija el conteo físico real
+            case ADJUSTMENT -> newStock = movementQty;
             default -> throw new IllegalArgumentException("Tipo de movimiento no soportado");
         }
 
@@ -177,17 +190,22 @@ public class InventoryService {
                         : defaultReason(request.getType()))
                 .build();
 
-        StockMovement savedMovement = movementRepository.save(movement);
-        return mapToMovementResponse(savedMovement);
+        return mapToMovementResponse(movementRepository.save(movement));
+    }
+
+    @Transactional(readOnly = true)
+    public List<StockMovementResponse> getMovementsByItemId(Long itemId) {
+        if (!repository.existsById(itemId)) {
+            throw new IllegalArgumentException("No se encontró la línea de inventario con ID: " + itemId);
+        }
+        return movementRepository.findByItemIdOrderByCreatedAtDesc(itemId).stream()
+                .map(this::mapToMovementResponse)
+                .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<StockMovementResponse> getMovementsBySku(String sku) {
-        String normalizedSku = sku.toUpperCase().trim();
-        if (!repository.existsBySku(normalizedSku)) {
-            throw new IllegalArgumentException("No se encontró la referencia: " + sku);
-        }
-        return movementRepository.findByItemSkuOrderByCreatedAtDesc(normalizedSku).stream()
+        return movementRepository.findByItemSkuOrderByCreatedAtDesc(sku.toUpperCase().trim()).stream()
                 .map(this::mapToMovementResponse)
                 .collect(Collectors.toList());
     }
@@ -238,6 +256,7 @@ public class InventoryService {
                 .id(movement.getId())
                 .sku(movement.getItem().getSku())
                 .itemName(movement.getItem().getName())
+                .batchNumber(movement.getItem().getBatchNumber())
                 .type(movement.getType())
                 .quantity(movement.getQuantity())
                 .unitOfMeasure(movement.getItem().getUnitOfMeasure())

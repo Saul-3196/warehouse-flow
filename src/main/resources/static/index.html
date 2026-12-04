@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WarehouseFlow — Control de Almacén</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+    <div class="brand">
+        <span class="logo-icon">🏭</span>
+        <div>
+            <h1>WarehouseFlow</h1>
+            <p class="subtitle">Control de Stock y Trazabilidad en Almacén</p>
+        </div>
+    </div>
+    <div class="topbar-actions">
+        <button class="btn btn-secondary" onclick="openGlobalKardexModal()">📋 Últimos Movimientos</button>
+        <button class="btn btn-primary" onclick="openNewItemModal()">+ Nuevo Artículo</button>
+    </div>
+</header>
+
+<main class="container">
+    <!-- Buscador y Filtros Rápidos -->
+    <section class="controls-panel">
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="Buscar por nombre o código SKU (ej. MIX, CHERRY, PT-...)..." oninput="handleSearch()">
+            <button class="btn-clear" onclick="clearFilters()" title="Limpiar filtros">✕</button>
+        </div>
+
+        <div class="filter-groups">
+            <div class="filter-row">
+                <span class="filter-label">Categoría:</span>
+                <button class="chip active" data-filter-type="ALL" onclick="filterAll(this)">Todo</button>
+                <button class="chip" data-filter-type="CATEGORY" data-value="FINISHED_GOOD" onclick="filterByCategory('FINISHED_GOOD', this)">Producto Terminado</button>
+                <button class="chip" data-filter-type="CATEGORY" data-value="RAW_MATERIAL" onclick="filterByCategory('RAW_MATERIAL', this)">Materia Prima</button>
+                <button class="chip" data-filter-type="CATEGORY" data-value="PACKAGING" onclick="filterByCategory('PACKAGING', this)">Material Envase</button>
+            </div>
+            <div class="filter-row">
+                <span class="filter-label">Familia rápida:</span>
+                <button class="chip chip-family" onclick="filterByFamily('MIX', this)">Mixes</button>
+                <button class="chip chip-family" onclick="filterByFamily('CREAM', this)">Cremas</button>
+                <button class="chip chip-family" onclick="filterByFamily('BOXES', this)">Cajas</button>
+                <button class="chip chip-family" onclick="filterByFamily('FLAVORS', this)">Aromas / Aditivos</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Notificaciones -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Tabla / Grid de Inventario -->
+    <section class="inventory-section">
+        <div class="section-header">
+            <h2 id="viewTitle">Inventario Completo</h2>
+            <span id="itemCount" class="badge-count">0 referencias</span>
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>SKU</th>
+                    <th>Artículo</th>
+                    <th>Familia</th>
+                    <th>Ubicación</th>
+                    <th>Lote / Caducidad</th>
+                    <th>Stock Actual</th>
+                    <th>Estado</th>
+                    <th class="text-right">Operaciones</th>
+                </tr>
+                </thead>
+                <tbody id="inventoryTableBody">
+                <tr>
+                    <td colspan="8" class="empty-state">Cargando inventario...</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<!-- MODAL: Registrar Movimiento (Entrada / Salida / Merma / Ajuste) -->
+<div id="movementModal" class="modal hidden">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 id="movModalTitle">Registrar Movimiento</h3>
+            <button class="close-btn" onclick="closeModal('movementModal')">&times;</button>
+        </div>
+        <form id="movementForm" onsubmit="submitMovement(event)">
+            <input type="hidden" id="movSku">
+            <p class="modal-item-info" id="movItemInfo"></p>
+
+            <div class="form-group">
+                <label for="movType">Tipo de Operación</label>
+                <select id="movType" required>
+                    <option value="INBOUND">📥 Entrada (+ Stock)</option>
+                    <option value="OUTBOUND">📤 Salida (- Stock)</option>
+                    <option value="WASTE">⚠️ Merma / Rotura (- Stock)</option>
+                    <option value="ADJUSTMENT">⚖️ Regularización (Fijar conteo real)</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="movQuantity">Cantidad</label>
+                <input type="number" id="movQuantity" step="0.001" min="0.001" required placeholder="Ej. 15">
+            </div>
+
+            <div class="form-group">
+                <label for="movReason">Motivo / Albarán / Línea</label>
+                <input type="text" id="movReason" maxlength="255" placeholder="Ej. Producción Turno Mañana / Albarán #4092">
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('movementModal')">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Confirmar Movimiento</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL: Nuevo Artículo -->
+<div id="newItemModal" class="modal hidden">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h3>Alta de Nueva Referencia</h3>
+            <button class="close-btn" onclick="closeModal('newItemModal')">&times;</button>
+        </div>
+        <form id="newItemForm" onsubmit="submitNewItem(event)">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="itemSku">Código SKU *</label>
+                    <input type="text" id="itemSku" required placeholder="Ej. PT-MIX-CHERRY-24">
+                </div>
+                <div class="form-group">
+                    <label for="itemName">Descripción / Nombre *</label>
+                    <input type="text" id="itemName" required placeholder="Ej. Mix Cherry Sobres 9g (Caja 24 uds)">
+                </div>
+                <div class="form-group">
+                    <label for="itemCategory">Macro-Categoría *</label>
+                    <select id="itemCategory" required>
+                        <option value="FINISHED_GOOD">Producto Terminado</option>
+                        <option value="RAW_MATERIAL">Materia Prima</option>
+                        <option value="PACKAGING">Material de Envase</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="itemSubcategory">Familia Visual *</label>
+                    <select id="itemSubcategory" required>
+                        <option value="MIX">Mixes</option>
+                        <option value="CREAM">Cremas</option>
+                        <option value="BOXES">Cajas</option>
+                        <option value="FLAVORS">Aromas / Aditivos</option>
+                        <option value="FILM">Rollos/ Film</option>
+                        <option value="OTHER">Otros</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="itemQuantity">Stock Inicial *</label>
+                    <input type="number" id="itemQuantity" step="0.001" min="0" value="0" required>
+                </div>
+                <div class="form-group">
+                    <label for="itemUom">Unidad de Medida *</label>
+                    <select id="itemUom" required>
+                        <option value="BOX">Cajas (BOX)</option>
+                        <option value="KG">Kilogramos (KG)</option>
+                        <option value="PALLET">Palets (PALLET)</option>
+                        <option value="UNIT">Unidades (UNIT)</option>
+                        <option value="ROLL">Rollos (ROLL)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="itemLocation">Ubicación Física</label>
+                    <input type="text" id="itemLocation" placeholder="Pasillo 1 izquierda, estante 5 alturas">
+                </div>
+                <div class="form-group">
+                    <label for="itemBatch">Número de Lote</label>
+                    <input type="text" id="itemBatch" placeholder="Ej. L26-1204">
+                </div>
+                <div class="form-group">
+                    <label for="itemExpiration">Fecha Caducidad</label>
+                    <input type="date" id="itemExpiration">
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('newItemModal')">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Guardar Artículo</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL: Historial Kardex -->
+<div id="kardexModal" class="modal hidden">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h3 id="kardexModalTitle">Historial de Movimientos (Kardex)</h3>
+            <button class="close-btn" onclick="closeModal('kardexModal')">&times;</button>
+        </div>
+        <div class="table-wrapper kardex-table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>Fecha / Hora</th>
+                    <th>Referencia</th>
+                    <th>Tipo</th>
+                    <th>Variación</th>
+                    <th>Stock Ant. &rarr; Nuevo</th>
+                    <th>Motivo</th>
+                </tr>
+                </thead>
+                <tbody id="kardexTableBody">
+                </tbody>
+            </table>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('kardexModal')">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -18,6 +18,7 @@ public class StockMovementResponse {
     private Long id;
     private String sku;
     private String itemName;
+    private String batchNumber;
     private MovementType type;
     private BigDecimal quantity;
     private UnitOfMeasure unitOfMeasure;

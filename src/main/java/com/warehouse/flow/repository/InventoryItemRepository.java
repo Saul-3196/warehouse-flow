@@ -3,30 +3,30 @@ package com.warehouse.flow.repository;
 import com.warehouse.flow.entity.InventoryItem;
 import com.warehouse.flow.model.enums.ItemCategory;
 import com.warehouse.flow.model.enums.ItemSubcategory;
-import com.warehouse.flow.model.enums.StockStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
-import java.util.Optional;
 
 @Repository
 public interface InventoryItemRepository extends JpaRepository<InventoryItem, Long> {
 
-    Optional<InventoryItem> findBySku(String sku);
+    @Query("SELECT i FROM InventoryItem i ORDER BY i.expirationDate ASC NULLS LAST, i.batchNumber ASC, i.id ASC")
+    List<InventoryItem> findAllOrderedByFefo();
 
-    boolean existsBySku(String sku);
+    List<InventoryItem> findBySkuOrderByExpirationDateAscBatchNumberAsc(String sku);
 
-    // Búsqueda libre por texto ("mix cherry", "caja", etc.)
-    List<InventoryItem> findByNameContainingIgnoreCaseOrSkuContainingIgnoreCase(String name, String sku);
+    boolean existsBySkuAndBatchNumberAndLocation(String sku, String batchNumber, String location);
 
-    // Filtrado por familia directa (Mix, Cremas, Cajas, etc.)
-    List<InventoryItem> findBySubcategory(ItemSubcategory subcategory);
+    @Query("SELECT i FROM InventoryItem i WHERE LOWER(i.name) LIKE LOWER(CONCAT('%', :query, '%')) " +
+            "OR LOWER(i.sku) LIKE LOWER(CONCAT('%', :query, '%')) " +
+            "OR LOWER(i.batchNumber) LIKE LOWER(CONCAT('%', :query, '%')) " +
+            "ORDER BY i.expirationDate ASC NULLS LAST, i.batchNumber ASC")
+    List<InventoryItem> searchOrderedByFefo(@Param("query") String query);
 
-    // Filtrado por categoría macro (Producto terminado, Embalaje, Materia prima)
-    List<InventoryItem> findByCategory(ItemCategory category);
+    List<InventoryItem> findByCategoryOrderByExpirationDateAscBatchNumberAsc(ItemCategory category);
 
-    List<InventoryItem> findByStatus(StockStatus status);
-
-    List<InventoryItem> findByLocation(String location);
+    List<InventoryItem> findBySubcategoryOrderByExpirationDateAscBatchNumberAsc(ItemSubcategory subcategory);
 }
